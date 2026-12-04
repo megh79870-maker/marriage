@@ -1,10 +1,12 @@
 const http = require("node:http");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const tls = require("node:tls");
 
 const ROOT_DIR = __dirname;
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
 // Load optional .env file safely (does not overwrite existing environment variables)
 function loadEnvFile() {
@@ -34,18 +36,39 @@ loadEnvFile();
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
-const DATA_DIR = path.join(ROOT_DIR, "data");
+
+// On serverless hosts (Vercel), project root is read-only; use os.tmpdir() safely
+const DATA_DIR = IS_VERCEL ? path.join(os.tmpdir(), "vivaha-data") : path.join(ROOT_DIR, "data");
 const INQUIRIES_FILE = path.join(DATA_DIR, "inquiries.json");
+let memoryInquiries = [];
+
+function ensureDataStore() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(INQUIRIES_FILE)) {
+      fs.writeFileSync(INQUIRIES_FILE, "[]", "utf8");
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+ensureDataStore();
 
 // Admin credentials (override via VIVAHA_ADMIN_PASS & VIVAHA_SESSION_SECRET env vars in production)
 const ADMIN_PASSCODE = process.env.VIVAHA_ADMIN_PASS || "Vivaha@2026";
-const SESSION_SECRET = process.env.VIVAHA_SESSION_SECRET || crypto.randomBytes(32).toString("hex");
-const ADMIN_SALT = crypto.randomBytes(16).toString("hex");
+// Derive deterministic fallback secret from ADMIN_PASSCODE + project path on serverless so warm/cold lambdas verify tokens consistently if VIVAHA_SESSION_SECRET isn't set yet
+const SESSION_SECRET =
+  process.env.VIVAHA_SESSION_SECRET ||
+  crypto.createHash("sha256").update(`vivaha-session:${ADMIN_PASSCODE}:${ROOT_DIR}`).digest("hex");
+const ADMIN_SALT = "vivaha-atelier-v1-salt";
 const ADMIN_HASH = crypto.scryptSync(ADMIN_PASSCODE, ADMIN_SALT, 64);
 
 // Public contact & alert settings
-const OWNER_WHATSAPP = (process.env.OWNER_WHATSAPP || "919800000000").replace(/\D/g, "");
-const OWNER_EMAIL = (process.env.OWNER_EMAIL || process.env.GMAIL_USER || "vivahaatelier@gmail.com").trim();
+const OWNER_WHATSAPP = (process.env.OWNER_WHATSAPP || "919407802500").replace(/\D/g, "");
+const OWNER_EMAIL = (process.env.OWNER_EMAIL || process.env.GMAIL_USER || "megh3769@gmail.com").trim();
 const GMAIL_USER = (process.env.GMAIL_USER || "").trim();
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
 const NOTIFY_EMAIL = (process.env.NOTIFY_EMAIL || GMAIL_USER || OWNER_EMAIL).trim();
@@ -62,7 +85,6 @@ const ALLOWED_COLLECTIONS = new Set([
 
 const ALLOWED_STATUSES = new Set(["new", "contacted", "booked", "archived"]);
 
-// Strict static file allowlist (prevents case-insensitive/backslash leaks on Windows)
 const STATIC_FILES = new Map([
   ["/", "index.html"],
   ["/index.html", "index.html"],
@@ -81,14 +103,6 @@ const MIME_TYPES = {
   ".webp": "image/webp"
 };
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(INQUIRIES_FILE)) {
-  fs.writeFileSync(INQUIRIES_FILE, "[]", "utf8");
-}
-
-// In-memory sliding-window rate limiter with max bucket cap to prevent memory DoS
 const rateBuckets = new Map();
 function checkRateLimit(key, maxRequests, windowMs) {
   const now = Date.now();
@@ -107,16 +121,22 @@ function checkRateLimit(key, maxRequests, windowMs) {
   return { allowed: true, retryAfterSec: 0 };
 }
 
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, list] of rateBuckets.entries()) {
-    const fresh = list.filter((t) => now - t < 15 * 60 * 1000);
-    if (fresh.length === 0) rateBuckets.delete(key);
-    else rateBuckets.set(key, fresh);
-  }
-}, 5 * 60 * 1000).unref();
+if (!IS_VERCEL) {
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, list] of rateBuckets.entries()) {
+      const fresh = list.filter((t) => now - t < 15 * 60 * 1000);
+      if (fresh.length === 0) rateBuckets.delete(key);
+      else rateBuckets.set(key, fresh);
+    }
+  }, 5 * 60 * 1000).unref();
+}
 
 function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
   return req.socket?.remoteAddress || "unknown";
 }
 
@@ -131,7 +151,7 @@ function cookieFlags(req, maxAgeSec) {
 
 function isAllowedCorsOrigin(origin) {
   if (!origin) return false;
-  if (origin === "null") return true; // local file:// testing
+  if (origin === "null") return true;
   return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin);
 }
 
@@ -201,7 +221,7 @@ function parseCookies(req) {
     try {
       out[k] = decodeURIComponent(rawVal);
     } catch {
-      // Ignore malformed percent-encoding instead of throwing URIError
+      // Ignore malformed percent-encoding
     }
   }
   return out;
@@ -251,7 +271,6 @@ function verifyCsrf(req) {
   const headerToken = req.headers["x-csrf-token"];
   if (!headerToken || typeof headerToken !== "string") return false;
 
-  // Header token itself is HMAC-signed by SESSION_SECRET (works even from file:// without cookies)
   const verifiedHeaderVal = verifySignedValue(headerToken);
   if (!verifiedHeaderVal) return false;
 
@@ -264,7 +283,6 @@ function verifyCsrf(req) {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
 
-  // Allow cookie-less CSRF ONLY for local loopback / file:// inquiry submission where cookies may be blocked
   const origin = req.headers.origin || "";
   return origin === "null" || isAllowedCorsOrigin(origin);
 }
@@ -286,6 +304,9 @@ function readJsonBody(req, maxBytes = 16384) {
     const contentType = req.headers["content-type"] || "";
     if (!contentType.toLowerCase().includes("application/json")) {
       return reject(Object.assign(new Error("Content-Type must be application/json"), { status: 415 }));
+    }
+    if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) {
+      return resolve(req.body);
     }
     const contentLength = Number(req.headers["content-length"]);
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
@@ -337,27 +358,33 @@ function cleanText(val, maxLen) {
 }
 
 function readInquiries() {
+  if (!ensureDataStore()) return memoryInquiries;
   try {
     const raw = fs.readFileSync(INQUIRIES_FILE, "utf8");
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    memoryInquiries = Array.isArray(parsed) ? parsed : [];
+    return memoryInquiries;
   } catch {
-    return [];
+    return memoryInquiries;
   }
 }
 
 function writeInquiries(list) {
-  const tmpFile = `${INQUIRIES_FILE}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), "utf8");
-  fs.renameSync(tmpFile, INQUIRIES_FILE);
+  memoryInquiries = list;
+  if (!ensureDataStore()) return;
+  try {
+    const tmpFile = `${INQUIRIES_FILE}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), "utf8");
+    fs.renameSync(tmpFile, INQUIRIES_FILE);
+  } catch {
+    // Fallback remains in memoryInquiries
+  }
 }
 
-// Strip CR/LF to prevent SMTP header injection
 function safeHeaderVal(str) {
   return String(str || "").replace(/[\r\n]+/g, " ").trim();
 }
 
-// Zero-dependency Gmail SMTP over TLS (port 465)
 function sendGmailAlert(record) {
   if (!GMAIL_USER || !GMAIL_APP_PASSWORD || !NOTIFY_EMAIL) {
     return Promise.resolve({ sent: false, reason: "not_configured" });
@@ -441,7 +468,6 @@ function sendGmailAlert(record) {
   });
 }
 
-// Automated Meta WhatsApp Cloud API notification
 async function sendWhatsAppAlert(record) {
   if (!WHATSAPP_PHONE_NUMBER_ID || !WHATSAPP_ACCESS_TOKEN || !WHATSAPP_TO_NUMBER) {
     return { sent: false, reason: "not_configured" };
@@ -516,6 +542,7 @@ function serveStatic(req, res, urlPath) {
       urlPath.startsWith("/data") ||
       urlPath === "/server.js" ||
       urlPath === "/package.json" ||
+      urlPath === "/vercel.json" ||
       urlPath.startsWith("/.env");
     setSecurityHeaders(req, res, false);
     res.writeHead(isSensitive ? 403 : 404);
@@ -557,7 +584,7 @@ function serveStatic(req, res, urlPath) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   try {
     let url;
     try {
@@ -570,14 +597,12 @@ const server = http.createServer(async (req, res) => {
     const method = req.method || "GET";
     const ip = getClientIp(req);
 
-    // Handle local CORS preflight
     if (method === "OPTIONS" && pathname.startsWith("/api/")) {
       setSecurityHeaders(req, res, false);
       res.writeHead(204);
       return res.end();
     }
 
-    // Health Check
     if (method === "GET" && pathname === "/api/health") {
       return sendJson(req, res, 200, {
         ok: true,
@@ -588,7 +613,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Non-secret public contact config for WhatsApp / Gmail quick actions
     if (method === "GET" && pathname === "/api/config") {
       return sendJson(req, res, 200, {
         whatsappNumber: OWNER_WHATSAPP,
@@ -598,7 +622,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Issue CSRF token (HMAC-signed token + HttpOnly SameSite=Strict cookie)
     if (method === "GET" && pathname === "/api/csrf-token") {
       const rawToken = crypto.randomBytes(24).toString("base64url");
       const signed = signValue(rawToken);
@@ -611,7 +634,6 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    // Public Wedding Inquiry Submission
     if (method === "POST" && pathname === "/api/inquiries") {
       const rl = checkRateLimit(`inq:${ip}`, 8, 15 * 60 * 1000);
       if (!rl.allowed) {
@@ -684,8 +706,11 @@ const server = http.createServer(async (req, res) => {
       list.unshift(record);
       writeInquiries(list);
 
-      // Trigger background Gmail + WhatsApp alerts without blocking client response
-      dispatchAlerts(referenceId).catch(() => {});
+      if (IS_VERCEL) {
+        await dispatchAlerts(referenceId).catch(() => {});
+      } else {
+        dispatchAlerts(referenceId).catch(() => {});
+      }
 
       return sendJson(req, res, 201, {
         ok: true,
@@ -694,7 +719,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Admin Login
     if (method === "POST" && pathname === "/api/admin/login") {
       const rl = checkRateLimit(`login:${ip}`, 10, 15 * 60 * 1000);
       if (!rl.allowed) {
@@ -741,7 +765,6 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    // Admin Logout
     if (method === "POST" && pathname === "/api/admin/logout") {
       if (!verifyCsrf(req)) {
         return sendJson(req, res, 403, { error: "Invalid CSRF token." });
@@ -755,7 +778,6 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    // Admin: List Inquiries
     if (method === "GET" && pathname === "/api/admin/inquiries") {
       if (!isAdminAuthenticated(req)) {
         return sendJson(req, res, 401, { error: "Unauthorized" });
@@ -763,7 +785,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(req, res, 200, { inquiries: readInquiries() });
     }
 
-    // Admin: Update Status or Delete Inquiry
     if (pathname.startsWith("/api/admin/inquiries/")) {
       if (!isAdminAuthenticated(req)) {
         return sendJson(req, res, 401, { error: "Unauthorized" });
@@ -831,13 +852,18 @@ const server = http.createServer(async (req, res) => {
     }
     res.end();
   }
-});
+}
 
-server.requestTimeout = 10000;
-server.headersTimeout = 5000;
-server.keepAliveTimeout = 5000;
+module.exports = handleRequest;
 
-server.listen(PORT, HOST, () => {
-  console.log(`Vivaha Atelier server listening at http://${HOST}:${PORT}`);
-  console.log(`Admin portal: http://${HOST}:${PORT}/admin`);
-});
+if (require.main === module && !IS_VERCEL) {
+  const server = http.createServer(handleRequest);
+  server.requestTimeout = 10000;
+  server.headersTimeout = 5000;
+  server.keepAliveTimeout = 5000;
+
+  server.listen(PORT, HOST, () => {
+    console.log(`Vivaha Atelier server listening at http://${HOST}:${PORT}`);
+    console.log(`Admin portal: http://${HOST}:${PORT}/admin`);
+  });
+}
