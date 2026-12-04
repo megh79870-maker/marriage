@@ -1,0 +1,9 @@
+# Never commit secrets or live client inquiries
+.env
+.env.*
+!.env.example
+data/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

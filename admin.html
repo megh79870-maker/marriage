@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#29251d">
+  <title>Vivaha Atelier — Team Inquiry Portal</title>
+  <style>
+    :root {
+      --ink: #29251d;
+      --ink-deep: #1d1a15;
+      --gold: #c3a47b;
+      --gold-bright: #dbc39c;
+      --text: #eee2ca;
+      --muted: #c5b79e;
+      --paper: #eadfc7;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: linear-gradient(180deg, #343025 0%, var(--ink) 50%, #211e18 100%);
+      color: var(--text);
+      font-family: var(--serif);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 24px 4vw;
+      border-bottom: 1px solid rgba(219, 195, 156, .16);
+    }
+
+    .brand {
+      color: var(--gold);
+      font-size: 26px;
+      font-style: italic;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .btn {
+      height: 42px;
+      padding: 0 18px;
+      border: 1px solid rgba(219, 195, 156, .28);
+      border-radius: 999px;
+      background: rgba(234, 223, 199, .08);
+      color: var(--paper);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-grid;
+      place-items: center;
+    }
+
+    .btn.primary {
+      background: var(--paper);
+      color: #2e261d;
+      border-color: transparent;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 4vw 72px;
+    }
+
+    .login-card {
+      max-width: 440px;
+      margin: 8vh auto;
+      padding: 34px;
+      border: 1px solid rgba(219, 195, 156, .22);
+      border-radius: 20px;
+      background: rgba(34, 30, 23, .9);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+    }
+
+    .kicker {
+      margin: 0 0 8px;
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      font-style: italic;
+      font-weight: 500;
+      color: var(--paper);
+    }
+
+    .sub {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    input[type="password"], select {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid rgba(219, 195, 156, .25);
+      border-radius: 10px;
+      background: var(--ink-deep);
+      color: var(--paper);
+      font: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .error-msg {
+      min-height: 20px;
+      margin: 10px 0;
+      color: #e89b8e;
+      font-size: 13px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filter-pill {
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(219, 195, 156, .22);
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .filter-pill.active {
+      background: var(--gold);
+      color: #241f17;
+      border-color: transparent;
+      font-weight: 700;
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      padding: 22px 24px;
+      border: 1px solid rgba(219, 195, 156, .2);
+      border-radius: 16px;
+      background: rgba(52, 48, 37, .58);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .card-top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .ref {
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(195, 164, 123, .16);
+      color: var(--gold-bright);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+
+    .names {
+      margin: 0;
+      font-size: 22px;
+      font-style: italic;
+      color: var(--paper);
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+      margin: 4px 0 8px;
+    }
+
+    .notes {
+      margin: 0;
+      color: #e4d7be;
+      font-size: 14px;
+      line-height: 1.55;
+      font-style: italic;
+    }
+
+    .card-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 150px;
+    }
+
+    .delete-btn {
+      background: transparent;
+      border: 1px solid rgba(232, 155, 142, .35);
+      color: #e89b8e;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font: inherit;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      cursor: pointer;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 48px 20px;
+      border: 1px dashed rgba(219, 195, 156, .24);
+      border-radius: 16px;
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    [hidden] { display: none !important; }
+
+    @media (max-width: 680px) {
+      .card { grid-template-columns: 1fr; }
+      .card-actions { flex-direction: row; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Vivaha Atelier</a>
+    <div class="top-actions">
+      <a class="btn" href="/">Back to Lookbooks</a>
+      <button class="btn" id="refreshBtn" type="button" hidden>Refresh</button>
+      <button class="btn" id="exportCsvBtn" type="button" hidden>Export CSV</button>
+      <button class="btn" id="logoutBtn" type="button" hidden>Sign Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="login-card" id="loginView">
+      <p class="kicker">Protected Team Portal</p>
+      <h1>Client Inquiries</h1>
+      <p class="sub">Enter your atelier passcode to view and manage incoming wedding consultation requests.</p>
+      <form id="loginForm">
+        <label for="passcodeInput">Team Passcode</label>
+        <input id="passcodeInput" type="password" autocomplete="current-password" placeholder="Default: Vivaha@2026" required>
+        <p class="error-msg" id="loginError" role="alert"></p>
+        <button class="btn primary" type="submit" style="width:100%;">Unlock Portal</button>
+      </form>
+    </section>
+
+    <section id="dashboardView" hidden>
+      <div class="toolbar">
+        <div>
+          <p class="kicker">Live Wedding Leads</p>
+          <h1 id="leadCount">0 Inquiries</h1>
+        </div>
+        <div class="filters" id="filterBar">
+          <button class="filter-pill active" data-filter="all" type="button">All</button>
+          <button class="filter-pill" data-filter="new" type="button">New</button>
+          <button class="filter-pill" data-filter="contacted" type="button">Contacted</button>
+          <button class="filter-pill" data-filter="booked" type="button">Booked</button>
+          <button class="filter-pill" data-filter="archived" type="button">Archived</button>
+        </div>
+      </div>
+      <div class="grid" id="inquiryList"></div>
+    </section>
+  </main>
+
+  <script src="admin.js"></script>
+</body>
+</html>

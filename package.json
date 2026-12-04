@@ -1,0 +1,12 @@
+{
+  "name": "vivaha-atelier",
+  "version": "1.0.0",
+  "description": "Vivaha Atelier — Royal Indian Wedding & Marriage Event Website with Secure Inquiry Backend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
